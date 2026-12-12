@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+dist/
+build/
+*.egg-info/
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Compiled local Swift MetalFX binary
+turboscene/native/metalfx_upscaler/build/
+
+# Runtime outputs & macOS metadata
+.DS_Store
+turboscene_bench/
+turboscene_render/
+*.blend1
+*.blend2
+scratch/

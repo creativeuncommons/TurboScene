@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "turboscene"
+version = "0.1.0"
+description = "Universal scene compiler and render accelerator for Blender"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "GPL-3.0-or-later"}
+authors = [{ name = "J.C. Van Ocker", email = "jc@creativeuncommonssoftware.com" }]
+dependencies = []
+
+[project.optional-dependencies]
+render = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "pillow>=10.0",
+]
+
+[project.scripts]
+turboscene = "turboscene.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/CreativeUncommons/turboscene"
+Repository = "https://github.com/CreativeUncommons/turboscene"
+Issues = "https://github.com/CreativeUncommons/turboscene/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["turboscene*"]
+
+[tool.setuptools.package-data]
+turboscene = ["native/metalfx_upscaler/main.swift"]

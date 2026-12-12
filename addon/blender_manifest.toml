@@ -1,0 +1,22 @@
+schema_version = "1.0.0"
+
+id = "turboscene"
+version = "0.1.0"
+name = "TurboScene"
+tagline = "Universal scene compiler and render accelerator for Blender"
+maintainer = "TurboScene Contributors"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+website = "https://github.com/CreativeUncommons/turboscene"
+copyright = [
+  "2026 TurboScene Contributors",
+]
+tags = ["Render", "Scene", "Pipeline"]
+
+[permissions]
+files = "Save optimized .blend scene copies and audit reports"
