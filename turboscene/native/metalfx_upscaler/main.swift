@@ -33,10 +33,12 @@ struct Options {
 
     static let usage = """
     Usage: metalfx_upscaler --manifest <aov_manifest.json> --out-dir <dir> [--mode temporal|spatial]
+           metalfx_upscaler --probe
 
       --manifest   Input AOV manifest
       --out-dir    Output directory
       --mode       Scaling mode (default: temporal)
+      --probe      Check MetalFX unified-memory GPU support and exit 0 if ready
       --help       Show this help
     """
 
@@ -987,6 +989,31 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 
 if arguments.contains("--help") || arguments.contains("-h") {
     print(Options.usage)
+    exit(0)
+}
+
+if arguments.contains("--probe") {
+    guard #available(macOS 14.0, *) else {
+        FileHandle.standardError.write(Data("Error: macOS 14.0 or later is required.\n".utf8))
+        exit(1)
+    }
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        FileHandle.standardError.write(Data("Error: No Metal device is available.\n".utf8))
+        exit(1)
+    }
+    guard device.hasUnifiedMemory else {
+        FileHandle.standardError.write(Data("Error: Unified-memory Metal device required.\n".utf8))
+        exit(1)
+    }
+    guard device.makeCommandQueue() != nil else {
+        FileHandle.standardError.write(Data("Error: Cannot create Metal command queue.\n".utf8))
+        exit(1)
+    }
+    guard MTLFXTemporalScalerDescriptor.supportsDevice(device) else {
+        FileHandle.standardError.write(Data("Error: Device '\(device.name)' does not support MetalFX temporal scaling.\n".utf8))
+        exit(1)
+    }
+    print("OK: \(device.name)")
     exit(0)
 }
 

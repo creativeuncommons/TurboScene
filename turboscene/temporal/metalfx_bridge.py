@@ -15,6 +15,7 @@ from .upscaler_base import UpscalerBackend, UpscalerResult
 _NATIVE_DIR = Path(__file__).resolve().parents[1] / "native" / "metalfx_upscaler"
 _SWIFT_SRC = _NATIVE_DIR / "main.swift"
 _BUILD_BIN = _NATIVE_DIR / "build" / "metalfx_upscaler"
+_PROBE_CACHE: dict[tuple[str, float], bool] = {}
 
 
 def ensure_metalfx_binary(force_rebuild: bool = False) -> Path:
@@ -62,11 +63,29 @@ class MetalFXUpscaler(UpscalerBackend):
         self.mode = mode
 
     def is_available(self) -> bool:
-        return (
-            platform.system() == "Darwin"
-            and shutil.which("swiftc") is not None
-            and _SWIFT_SRC.is_file()
-        )
+        if (
+            platform.system() != "Darwin"
+            or shutil.which("swiftc") is None
+            or not _SWIFT_SRC.is_file()
+        ):
+            return False
+        try:
+            exe = ensure_metalfx_binary()
+            cache_key = (str(exe), exe.stat().st_mtime)
+            if cache_key in _PROBE_CACHE:
+                return _PROBE_CACHE[cache_key]
+            proc = subprocess.run(
+                [str(exe), "--probe"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            ok = proc.returncode == 0
+            _PROBE_CACHE[cache_key] = ok
+            return ok
+        except Exception:
+            return False
 
     def upscale(self, manifest_path: Path, out_dir: Path) -> UpscalerResult:
         exe = ensure_metalfx_binary()

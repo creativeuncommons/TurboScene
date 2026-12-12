@@ -13,10 +13,12 @@ import numpy as np
 from turboscene.benchmarks.verify_ssim import compare_arrays
 from turboscene.cli import find_blender_binary
 from turboscene.temporal.jitter import halton_jitter_px
+from turboscene.temporal.metalfx_bridge import MetalFXUpscaler, ensure_metalfx_binary
 from turboscene.temporal.tonemap import hdr_to_srgb_uint8
 from turboscene.temporal.upscaler_base import select_upscaler_backend
 
 _IS_MACOS_WITH_SWIFTC = platform.system() == "Darwin" and shutil.which("swiftc") is not None
+_METALFX_AVAILABLE = MetalFXUpscaler().is_available()
 _BLENDER_BIN = find_blender_binary()
 
 
@@ -31,7 +33,15 @@ def _make_synthetic_checker_hdr(w: int, h: int, shift_x: float, shift_y: float) 
 
 
 class TestMetalFXIntegration(unittest.TestCase):
-    @unittest.skipUnless(_IS_MACOS_WITH_SWIFTC, "Requires macOS with swiftc and MetalFX")
+    @unittest.skipUnless(_IS_MACOS_WITH_SWIFTC, "Requires macOS with swiftc")
+    def test_metalfx_swift_compiles_and_probe_matches_availability(self):
+        exe = ensure_metalfx_binary()
+        proc = subprocess.run([str(exe), "--probe"], capture_output=True, text=True, timeout=15, check=False)
+        self.assertEqual(proc.returncode == 0, MetalFXUpscaler().is_available())
+        if proc.returncode != 0:
+            self.assertEqual(select_upscaler_backend("auto").name, "taau")
+
+    @unittest.skipUnless(_METALFX_AVAILABLE, "Requires macOS Apple Silicon GPU with MetalFX support")
     def test_metalfx_compile_and_temporal_upscale(self):
         rw, rh = 160, 90
         tw, th = 320, 180
