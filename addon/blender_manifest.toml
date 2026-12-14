@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "turboscene"
-version = "0.1.0"
+version = "0.1.1"
 name = "TurboScene"
 tagline = "Universal scene compiler and render accelerator for Blender"
 maintainer = "TurboScene Contributors"
