@@ -26,7 +26,7 @@ turboscene audit path/to/scene.blend --json
 ```
 Check `before_score` (`0–100`), `before.unique_meshes` vs. `before.mesh_objects`, `before.unoptimized_glass_materials`, `before.unoptimized_water_materials`, and `before.unoptimized_volume_materials`.
 
-### 2. Compile for Cycles Flythrough (`film` or `preview`)
+### 2. Compile for Cycles Flythrough (`film`, `preview`) or Fast RT (`eevee-rt`)
 ```bash
 turboscene compile path/to/scene.blend \
   -o path/to/scene_film.blend \
@@ -34,7 +34,7 @@ turboscene compile path/to/scene.blend \
   --geo-nodes-collapse \
   --json
 ```
-Use `--profile preview` for rapid 32-sample / 50%-scale look-dev iterations before final high-res renders.
+Use `--profile preview` for rapid 32-sample / 50%-scale Cycles look-dev or `--profile eevee-rt` for near-instant EEVEE Next ray-traced GI environments.
 
 ### 3. GameDev / Godot `.glb` Export
 ```bash
@@ -50,6 +50,7 @@ turboscene compile path/to/asset.blend \
 turboscene render path/to/scene.blend \
   --frames 1..24 \
   --profile film \
+  --geo-nodes-collapse \
   --scale 0.67 \
   --upscaler auto \
   --frame-stride 2 \
@@ -58,6 +59,7 @@ turboscene render path/to/scene.blend \
   --out-video path/to/output.mp4 \
   --json
 ```
+- Sub-res `--profile film` automatically uses `40` Cycles samples per keyframe (override via `--samples N`).
 - Omit `--out-video` if `doctor --json` reports `ffmpeg.found == false`.
 - Use `--frame-stride 1` for rapid cuts, flickering lights, or chaotic smoke/particles.
 

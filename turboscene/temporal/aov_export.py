@@ -86,6 +86,7 @@ def export_aov_sequence(
     scale: float = 0.67,
     include_albedo_normal: bool = True,
     mute_volumes: bool = False,
+    samples: int = 0,
 ) -> Path:
     """Renders frames at scaled resolution with Halton jitter and writes binary AOVs."""
     import bpy
@@ -117,6 +118,8 @@ def export_aov_sequence(
     orig_shift_y = cam.data.shift_y
     orig_comp_group = getattr(scene, "compositing_node_group", None)
     orig_frame = scene.frame_current
+    orig_samples = getattr(getattr(scene, "cycles", None), "samples", None)
+    orig_adapt = getattr(getattr(scene, "cycles", None), "adaptive_threshold", None)
     orig_vol_hide: List[tuple] = []
     orig_world_vol_links: List[tuple] = []
     temp_comp_group = None
@@ -153,6 +156,10 @@ def export_aov_sequence(
         scene.render.resolution_x = render_w
         scene.render.resolution_y = render_h
         scene.render.resolution_percentage = 100
+        if int(samples) > 0 and hasattr(scene, "cycles"):
+            scene.cycles.samples = int(samples)
+            if hasattr(scene.cycles, "adaptive_threshold"):
+                scene.cycles.adaptive_threshold = max(float(scene.cycles.adaptive_threshold), 0.04)
 
         vl.use_pass_combined = True
         vl.use_pass_z = True
@@ -213,6 +220,11 @@ def export_aov_sequence(
         scene.render.resolution_x = orig_res_x
         scene.render.resolution_y = orig_res_y
         scene.render.resolution_percentage = orig_res_pct
+        if hasattr(scene, "cycles"):
+            if orig_samples is not None:
+                scene.cycles.samples = orig_samples
+            if orig_adapt is not None:
+                scene.cycles.adaptive_threshold = orig_adapt
         scene.render.use_motion_blur = orig_mblur
         cam.data.shift_x = orig_shift_x
         cam.data.shift_y = orig_shift_y
@@ -252,6 +264,7 @@ def main() -> int:
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--no-aux", action="store_true", help="Skip albedo and normal passes")
     parser.add_argument("--mute-volumes", action="store_true", help="Hide volume domains for surface pass")
+    parser.add_argument("--samples", type=int, default=0, help="Override Cycles samples for AOV pass (0=keep)")
     args = parser.parse_args(tail)
 
     manifest = export_aov_sequence(
@@ -260,6 +273,7 @@ def main() -> int:
         scale=args.scale,
         include_albedo_normal=not args.no_aux,
         mute_volumes=bool(args.mute_volumes),
+        samples=int(args.samples),
     )
     print(f"Exported AOV manifest -> {manifest}")
     return 0

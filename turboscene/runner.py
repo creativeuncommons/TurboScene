@@ -88,7 +88,7 @@ def _parse_blender_tail_args(argv: List[str]) -> argparse.Namespace:
     parser.add_argument("--mode", choices=["audit", "compile"], required=True)
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", default="")
-    parser.add_argument("--profile", default="film", choices=["film", "preview", "gamedev"])
+    parser.add_argument("--profile", default="film", choices=["film", "preview", "gamedev", "eevee-rt"])
     parser.add_argument("--geo-nodes-collapse", action="store_true")
     parser.add_argument("--clean-mesh", action="store_true")
     parser.add_argument("--force-glass", action="store_true")

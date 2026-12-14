@@ -95,12 +95,19 @@ def run_temporal_pipeline(
     blender_bin: Optional[str] = None,
     skip_compile: bool = False,
     quiet: bool = False,
+    samples: Optional[int] = None,
+    geo_nodes_collapse: bool = False,
 ) -> Dict[str, Any]:
     """Runs Track A compile + Track B temporal upscaling, volumes, synthesis, and PNG/MP4 output."""
     t_start = time.perf_counter()
     frames_list = [int(f) for f in frames]
     if not frames_list:
         raise ValueError("frames must be non-empty")
+    if profile.strip().lower() == "eevee-rt":
+        raise ValueError(
+            "Track B temporal AOV pipeline requires a Cycles profile (film, preview, gamedev); "
+            "use `turboscene compile --profile eevee-rt` for EEVEE Next RT renders."
+        )
     if not (0.25 <= float(scale) <= 1.0):
         raise ValueError(f"scale must be in [0.25, 1.0], got {scale}")
     if int(fps) <= 0:
@@ -131,23 +138,26 @@ def run_temporal_pipeline(
     else:
         work_blend = out_dir / f"{in_blend.stem}_{profile}.blend"
         compile_rep = out_dir / "compile_report.json"
-        cmd_compile = build_blender_subprocess_cmd(
-            resolved_blender,
+        compile_tail = [
+            "--mode",
+            "compile",
+            "--input",
             str(in_blend),
-            [
-                "--mode",
-                "compile",
-                "--input",
-                str(in_blend),
-                "--output",
-                str(work_blend),
-                "--profile",
-                profile,
-                "--report",
-                str(compile_rep),
-            ],
-        )
+            "--output",
+            str(work_blend),
+            "--profile",
+            profile,
+            "--report",
+            str(compile_rep),
+        ]
+        if geo_nodes_collapse:
+            compile_tail.append("--geo-nodes-collapse")
+        cmd_compile = build_blender_subprocess_cmd(resolved_blender, str(in_blend), compile_tail)
         subprocess.run(cmd_compile, **sub_kwargs)
+
+    effective_samples = int(samples) if (samples is not None and int(samples) > 0) else (
+        40 if (float(scale) < 0.99 and profile.strip().lower() == "film") else 0
+    )
 
     render_frames = _select_render_frames(frames_list, stride=frame_stride)
     frames_csv = ",".join(str(f) for f in render_frames)
@@ -170,6 +180,8 @@ def run_temporal_pipeline(
         "--out-dir",
         str(aov_dir),
     ]
+    if effective_samples > 0:
+        aov_cmd.extend(["--samples", str(effective_samples)])
     if quarter_res_volumes:
         aov_cmd.append("--mute-volumes")
     subprocess.run(aov_cmd, **sub_kwargs)
@@ -243,6 +255,8 @@ def run_temporal_pipeline(
         "upscaler_device": up_res.device,
         "frame_stride": frame_stride,
         "quarter_res_volumes": quarter_res_volumes,
+        "effective_samples": effective_samples or None,
+        "geo_nodes_collapse": bool(geo_nodes_collapse),
         "rendered_frames": render_frames,
         "total_output_frames": len(png_paths),
         "target_w": tw,

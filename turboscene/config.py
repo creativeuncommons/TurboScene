@@ -8,8 +8,9 @@ from typing import Any, Dict
 
 @dataclass
 class BounceConfig:
-    """Cycles sampling, bounce, and denoising settings."""
+    """Cycles / EEVEE sampling, bounce, and denoising settings."""
 
+    render_engine: str = "CYCLES"
     samples: int = 128
     adaptive_threshold: float = 0.02
     use_adaptive_sampling: bool = True
@@ -65,6 +66,8 @@ class ShaderConfig:
     optimize_water: bool = True
     optimize_foliage: bool = True
     tune_volumetrics: bool = True
+    optimize_ambient_occlusion: bool = True
+    ao_max_samples: int = 2
     skip_cycles_hacks_on_export_glb: bool = False
     validate_uv_bake: bool = False
     auto_create_uv_bake: bool = False

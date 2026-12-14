@@ -31,15 +31,21 @@ flowchart LR
 
 ### Track A — Universal Scene Compiler
 1. **Read-Only Audit (`audit`):** Scores scene bottlenecks (`0–100`), duplicate geometry, unoptimized refractive glass/water/foliage shaders, and dense volume settings.
-2. **Physics-Safe Shader Surgery:** Runs before deduplication so bounding thicknesses remain intact; installs Light-Path thin-glass (`BT_ArchGlass_Opt`, with backface passthrough so 2-sided panes avoid false total internal reflection), shallow/pool water (`BT_Water_Opt`), stochastic backlit botanical foliage (`BT_Foliage_Opt`), and equiangular homogeneous volume step tuning.
+2. **Physics-Safe Shader & AO Surgery:** Runs before deduplication so bounding thicknesses remain intact; installs Light-Path thin-glass (`BT_ArchGlass_Opt`), water (`BT_Water_Opt`), stochastic foliage (`BT_Foliage_Opt`), equiangular volumes, and **gates `ShaderNodeAmbientOcclusion` nodes to camera rays only (`samples <= 2`)** so secondary bounces never multiply Cycles ray budgets.
 3. **50k-Ready Canonical Deduplication:** Centroid-normalized SHA-256 mesh hashing collapses identical objects (even with shifted local origins or transforms) into shared datablocks or Geometry Nodes `Instance on Points` clouds (`--geo-nodes-collapse`), using dictionary caches, `foreach_set` point attributes, and C-level `bpy.data.batch_remove()` to avoid $O(N^2)$ depsgraph churn.
 4. **Camera-Spline LOD & GameDev Export:** Conservatively culls/decimates off-frustum or distant meshes while protecting custom-tagged hero assets (`bt_preserve`), or builds clean LOD0–LOD2 + instanced `.glb` exports for Godot/glTF (`--profile gamedev`).
 5. **Cycles Hardware Tuner:** Automatically configures `OPTIX → METAL → HIP → CUDA → CPU`, persistent BVH (`use_persistent_data`), adaptive sampling, Light Tree, bounce caps, and OIDN denoising.
 
 ### Track B — Temporal Super-Resolution, 1/4-Res Volumes & 2× Frame Synthesis
-- **B1 — Sub-Resolution Jitter + GPU Upscaling:** Renders Cycles at `0.50×–0.67×` with 16-phase Halton `(2, 3)` sub-pixel jitter and exports exact bottom-left float16 Color, top-left normalized Motion (`(R, -G)`), and float32 Depth AOVs for `MTLFXTemporalScaler` (macOS), external `DLSS`/`FSR 3` sidecars, or cross-platform PyTorch/SciPy `TAAU`.
+- **B1 — Sub-Resolution Jitter + GPU Upscaling:** Renders Cycles at `0.50×–0.67×` with 16-phase Halton `(2, 3)` sub-pixel jitter (automatically budgeting `40` Cycles samples per keyframe on sub-res `film` runs, overridable via `--samples`) and exports AOVs for `MTLFXTemporalScaler` (macOS), external `DLSS`/`FSR 3` sidecars, or PyTorch/SciPy `TAAU`.
 - **B2 — 2× Bidirectional Frame Synthesis:** Renders odd keyframes (`1, 3, 5, ...`) and synthesizes even midpoints via vectorized Z-buffered forward/backward optical-flow warping with occlusion detection (`turboscene render --frame-stride 2`).
-- **B3 — 1/4-Resolution Volumetric Splitting:** Renders volumetric haze/god-rays at `0.25×` resolution and composites back at full resolution using Depth-Guided Joint Bilateral Upsampling (`--quarter-res-volumes`).
+- **B3 — 1/4-Resolution Volumetric Splitting:** Renders volumetric haze/god-rays at `0.25×` resolution and composites back at full resolution using Depth-Guided Joint Bilateral Upsampling (PyTorch `MPS`/`CUDA` GPU-accelerated when available, with NumPy fallback).
+
+### Profiles
+- **`film`** — Photoreal Cycles flythrough (`96` samples standalone, auto `40` samples under sub-res Track B), adaptive threshold `0.03`, AO bounce culling, Light Tree, persistent BVH.
+- **`preview`** — Rapid look-dev pass (`32` samples, `50%` scale).
+- **`gamedev`** — Godot/glTF instancing (`export_apply=False`), LOD0–LOD2, `UV_Bake` preservation.
+- **`eevee-rt`** *(v0.2.0)* — Configures Blender 4.2+/5.x EEVEE Next ray-traced GI (`BLENDER_EEVEE_NEXT`/`BLENDER_EEVEE`, `32` TAA samples, RT GI + volumetric shadows) for near-instant environment previews.
 
 ---
 

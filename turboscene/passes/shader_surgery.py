@@ -351,6 +351,68 @@ def _tune_world_volume(profile_name: str) -> Optional[str]:
     return f"Tuned world volume (EQUIANGULAR, step_size={getattr(w_cycles, 'volume_step_size', 2.0):.1f})"
 
 
+def _optimize_ao_nodes(mat, max_samples: int = 2) -> int:
+    """Caps Ambient Occlusion samples and culls secondary bounce AO rays via Is Camera Ray."""
+    nt = mat.node_tree
+    nodes = nt.nodes
+    links = nt.links
+
+    ao_nodes = [
+        n for n in nodes if n.type == "AMBIENT_OCCLUSION" and not n.get("bt_ao_optimized")
+    ]
+    if not ao_nodes:
+        return 0
+
+    lp = next((n for n in nodes if n.type == "LIGHT_PATH"), None)
+    if lp is None:
+        lp = nodes.new("ShaderNodeLightPath")
+        lp.location = (-400, 320)
+
+    optimized = 0
+    for ao_node in ao_nodes:
+        if hasattr(ao_node, "samples"):
+            ao_node.samples = min(int(ao_node.samples), max(1, int(max_samples)))
+
+        ao_sock = ao_node.outputs.get("AO")
+        if ao_sock is not None and ao_sock.is_linked:
+            targets = [lnk.to_socket for lnk in list(ao_sock.links)]
+            for lnk in list(ao_sock.links):
+                links.remove(lnk)
+            mix_f = nodes.new("ShaderNodeMix")
+            mix_f.data_type = "FLOAT"
+            mix_f.location = (ao_node.location.x + 190, ao_node.location.y + 40)
+            _get_typed_socket(mix_f.inputs, "A", "VALUE").default_value = 1.0
+            links.new(lp.outputs["Is Camera Ray"], _get_typed_socket(mix_f.inputs, "Factor", "VALUE"))
+            links.new(ao_sock, _get_typed_socket(mix_f.inputs, "B", "VALUE"))
+            res_f = _get_typed_socket(mix_f.outputs, "Result", "VALUE")
+            for dst in targets:
+                links.new(res_f, dst)
+
+        col_sock = ao_node.outputs.get("Color")
+        if col_sock is not None and col_sock.is_linked:
+            targets = [lnk.to_socket for lnk in list(col_sock.links)]
+            for lnk in list(col_sock.links):
+                links.remove(lnk)
+            mix_c = nodes.new("ShaderNodeMix")
+            mix_c.data_type = "RGBA"
+            mix_c.location = (ao_node.location.x + 190, ao_node.location.y - 120)
+            ao_col_in = ao_node.inputs.get("Color")
+            if ao_col_in is not None and ao_col_in.is_linked:
+                links.new(ao_col_in.links[0].from_socket, _get_typed_socket(mix_c.inputs, "A", "RGBA"))
+            else:
+                _get_typed_socket(mix_c.inputs, "A", "RGBA").default_value = (1.0, 1.0, 1.0, 1.0)
+            links.new(lp.outputs["Is Camera Ray"], _get_typed_socket(mix_c.inputs, "Factor", "VALUE"))
+            links.new(col_sock, _get_typed_socket(mix_c.inputs, "B", "RGBA"))
+            res_c = _get_typed_socket(mix_c.outputs, "Result", "RGBA")
+            for dst in targets:
+                links.new(res_c, dst)
+
+        ao_node["bt_ao_optimized"] = True
+        optimized += 1
+
+    return optimized
+
+
 def _ensure_uv_bake_on_materials(material_names: set[str], auto_create: bool) -> int:
     import bpy
 
@@ -414,6 +476,13 @@ def apply_shader_surgery(profile_name: str, cfg: ShaderConfig) -> List[str]:
                 profile_name=profile_name,
             )
             actions_log.append(f"Tuned volumetric shader: {mat.name} ({act.reason}, {detail})")
+
+        elif act.action_type == "ao_cull":
+            cnt = _optimize_ao_nodes(mat, max_samples=cfg.ao_max_samples)
+            if cnt > 0:
+                actions_log.append(
+                    f"Culled indirect AO rays: {mat.name} ({cnt} node(s), samples<={cfg.ao_max_samples}, camera-ray gated)"
+                )
 
         elif act.action_type == "uv_bake_check":
             uv_check_mats.add(mat.name)

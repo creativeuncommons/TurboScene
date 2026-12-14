@@ -98,7 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp = sub.add_parser("compile", help="Compile .blend into optimized scene")
     p_comp.add_argument("input", help="Input .blend file")
     p_comp.add_argument("-o", "--output", default="", help="Output .blend path")
-    p_comp.add_argument("--profile", choices=["film", "preview", "gamedev"], default="film")
+    p_comp.add_argument("--profile", choices=["film", "preview", "gamedev", "eevee-rt"], default="film")
     p_comp.add_argument("--geo-nodes-collapse", action="store_true")
     p_comp.add_argument("--clean-mesh", action="store_true")
     p_comp.add_argument("--force-glass", action="store_true")
@@ -126,6 +126,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("--upscaler", choices=["auto", "metalfx", "fsr3", "dlss", "taau"], default="auto")
     p_render.add_argument("--frame-stride", type=int, choices=[1, 2], default=1)
     p_render.add_argument("--quarter-res-volumes", action="store_true")
+    p_render.add_argument("--samples", type=int, default=0, help="Override Cycles samples per Track B keyframe (0=auto)")
+    p_render.add_argument("--geo-nodes-collapse", action="store_true", help="Enable GN point-cloud collapse during Track A compile")
     p_render.add_argument("--out-dir", default="turboscene_render", help="Output folder")
     p_render.add_argument("--out-video", default="", help="Optional MP4 output path")
     p_render.add_argument("--fps", type=int, default=24)
@@ -404,6 +406,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             blender_bin=blender_bin,
             skip_compile=bool(args.skip_compile),
             quiet=bool(args.json),
+            samples=(int(args.samples) if args.samples > 0 else None),
+            geo_nodes_collapse=bool(args.geo_nodes_collapse),
         )
         print(json.dumps(rep, indent=2))
         return 0

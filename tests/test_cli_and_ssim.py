@@ -18,11 +18,12 @@ from turboscene.report import CompileReport
 
 class TestCliAndSsim(unittest.TestCase):
     def test_profile_configs_round_trip(self):
-        for name in ("film", "preview", "gamedev"):
+        for name in ("film", "preview", "gamedev", "eevee-rt"):
             cfg = get_profile_config(name)
             reloaded = CompileConfig.from_dict(cfg.to_dict())
             self.assertEqual(reloaded.profile, name)
             self.assertEqual(reloaded.bounces.samples, cfg.bounces.samples)
+            self.assertEqual(reloaded.bounces.render_engine, cfg.bounces.render_engine)
 
         with self.assertRaises(ValueError):
             get_profile_config("nonexistent")
@@ -117,6 +118,11 @@ class TestCliAndSsim(unittest.TestCase):
         ns_bench = parser.parse_args(["bench", "--alternate", "--runs", "3"])
         self.assertTrue(ns_bench.alternate)
         self.assertEqual(ns_bench.runs, 3)
+        ns_eevee = parser.parse_args(["compile", "in.blend", "--profile", "eevee-rt"])
+        self.assertEqual(ns_eevee.profile, "eevee-rt")
+        ns_render = parser.parse_args(["render", "in.blend", "--samples", "40", "--geo-nodes-collapse"])
+        self.assertEqual(ns_render.samples, 40)
+        self.assertTrue(ns_render.geo_nodes_collapse)
 
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):

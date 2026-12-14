@@ -35,11 +35,45 @@ def _configure_best_cycles_device(scene) -> str:
     return chosen
 
 
+def _configure_eevee_rt(scene, cfg: BounceConfig) -> List[str]:
+    """Configures Blender 4.2+/5.x EEVEE Next ray-traced GI safely."""
+    render = scene.render
+    if hasattr(render, "use_persistent_data"):
+        render.use_persistent_data = bool(cfg.use_persistent_data)
+    if hasattr(render, "resolution_percentage"):
+        render.resolution_percentage = int(cfg.resolution_percentage)
+
+    engine_prop = render.bl_rna.properties.get("engine")
+    valid_engines = {item.identifier for item in engine_prop.enum_items} if engine_prop else set()
+    chosen_engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in valid_engines else "BLENDER_EEVEE"
+    if chosen_engine in valid_engines or not valid_engines:
+        render.engine = chosen_engine
+
+    eevee = getattr(scene, "eevee", None)
+    if eevee is not None:
+        for attr, val in (
+            ("taa_render_samples", int(cfg.samples)),
+            ("use_raytracing", True),
+            ("use_shadows", True),
+            ("use_volumetric_shadows", True),
+            ("volumetric_tile_size", "4"),
+        ):
+            if hasattr(eevee, attr):
+                try:
+                    setattr(eevee, attr, val)
+                except Exception:
+                    pass
+    return [f"Configured EEVEE Next RT engine={chosen_engine}, taa_samples={cfg.samples}, raytracing=True"]
+
+
 def apply_cycles_tuning(cfg: BounceConfig) -> List[str]:
-    """Applies Cycles hardware selection, bounce caps, persistent data, and OIDN."""
+    """Applies Cycles or EEVEE RT engine selection, bounce caps, persistent data, and OIDN."""
     import bpy
 
     scene = bpy.context.scene
+    if str(getattr(cfg, "render_engine", "CYCLES")).upper() == "EEVEE_RT":
+        return _configure_eevee_rt(scene, cfg)
+
     device_type = _configure_best_cycles_device(scene)
 
     render = scene.render

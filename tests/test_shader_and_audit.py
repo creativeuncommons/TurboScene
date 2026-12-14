@@ -8,6 +8,7 @@ from turboscene.core.shader_graph import (
     MaterialDescriptor,
     classify_foliage,
     classify_glass,
+    classify_heavy_ao,
     classify_volume,
     classify_volume_detail,
     classify_water,
@@ -174,6 +175,31 @@ class TestShaderAndAudit(unittest.TestCase):
         self.assertEqual(good_score, 0)
         self.assertEqual(good_findings, [])
         self.assertGreater(len(bad_findings), 3)
+
+    def test_ao_classification_and_scoring(self):
+        heavy = MaterialDescriptor(
+            name="Weathered_Stone_AO",
+            node_types=("AMBIENT_OCCLUSION", "BSDF_PRINCIPLED"),
+            has_heavy_ao=True,
+            max_ao_samples=8,
+        )
+        ok, reason = classify_heavy_ao(heavy, max_samples=2)
+        self.assertTrue(ok)
+        self.assertEqual(reason, "ao_samples_8_ungated")
+
+        cfg = get_profile_config("film")
+        actions = plan_shader_surgery([heavy], "film", cfg.shader)
+        self.assertEqual(actions[0].action_type, "ao_cull")
+
+        ao_metrics = SceneMetrics(
+            heavy_ao_materials=3,
+            use_persistent_data=True,
+            use_adaptive_sampling=True,
+            use_light_tree=True,
+        )
+        ao_score, ao_findings = compute_bottleneck_score(ao_metrics)
+        self.assertEqual(ao_score, 15)
+        self.assertTrue(any("Ambient Occlusion" in f for f in ao_findings))
 
 
 if __name__ == "__main__":

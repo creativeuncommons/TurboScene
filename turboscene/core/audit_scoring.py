@@ -19,6 +19,7 @@ class SceneMetrics:
     unoptimized_glass_materials: int = 0
     unoptimized_water_materials: int = 0
     unoptimized_foliage_materials: int = 0
+    heavy_ao_materials: int = 0
     volume_materials: int = 0
     homogeneous_volume_materials: int = 0
     use_persistent_data: bool = False
@@ -67,6 +68,13 @@ def compute_bottleneck_score(metrics: SceneMetrics) -> Tuple[int, List[str]]:
         score += pts
         findings.append(
             f"Unoptimized foliage SSS/translucency shader(s): {metrics.unoptimized_foliage_materials} (+{pts})"
+        )
+
+    if metrics.heavy_ao_materials > 0:
+        pts = min(15, metrics.heavy_ao_materials * 5)
+        score += pts
+        findings.append(
+            f"Shader Ambient Occlusion ray-multiplier: {metrics.heavy_ao_materials} material(s) fire multi-sample AO on indirect bounces (+{pts})"
         )
 
     if not metrics.use_persistent_data:

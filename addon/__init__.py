@@ -25,6 +25,7 @@ def _register_impl():
                 ("FILM", "Film", "Balanced photoreal Cycles flythrough preset"),
                 ("PREVIEW", "Preview", "Rapid 3-6s AI look-dev preview preset"),
                 ("GAMEDEV", "GameDev", "Godot/glTF instancing, LOD0-2, and UV_Bake preset"),
+                ("EEVEE-RT", "EEVEE-RT", "Near-instant EEVEE Next ray-traced GI preset"),
             ],
             default="FILM",
         )

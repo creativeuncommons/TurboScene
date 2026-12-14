@@ -10,6 +10,7 @@ from ..core.shader_graph import (
     MaterialDescriptor,
     classify_foliage,
     classify_glass,
+    classify_heavy_ao,
     classify_volume,
     classify_volume_detail,
     classify_water,
@@ -151,6 +152,8 @@ def extract_material_descriptors() -> List[MaterialDescriptor]:
         has_lp = False
         has_vol = False
         vol_homogeneous = False
+        has_ungated_ao = False
+        max_ao_samples = 0
 
         for node in nodes:
             if node.type == "BSDF_PRINCIPLED":
@@ -181,6 +184,11 @@ def extract_material_descriptors() -> List[MaterialDescriptor]:
                 dens_sock = _get_input_socket(node.inputs, "Density")
                 if dens_sock is None or not dens_sock.is_linked:
                     vol_homogeneous = True
+            elif node.type == "AMBIENT_OCCLUSION":
+                ao_samples = int(getattr(node, "samples", 16))
+                max_ao_samples = max(max_ao_samples, ao_samples)
+                if not node.get("bt_ao_optimized"):
+                    has_ungated_ao = True
 
         z_list = mat_z_dom.get(mat.name, [])
         avg_z = sum(z_list) / len(z_list) if z_list else 0.0
@@ -198,6 +206,8 @@ def extract_material_descriptors() -> List[MaterialDescriptor]:
                 has_translucent_bsdf=has_translucent_bsdf,
                 has_alpha_cutout=has_alpha_cutout,
                 volume_is_homogeneous=vol_homogeneous,
+                has_heavy_ao=bool(has_ungated_ao and (max_ao_samples > 2 or not has_lp)),
+                max_ao_samples=max_ao_samples,
                 assigned_bbox_dims=tuple(mat_bbox_dims.get(mat.name, ())),
                 normal_z_dominance=avg_z,
                 has_uv_bake=mat_has_uv.get(mat.name, False),
@@ -236,6 +246,7 @@ def audit_scene() -> Tuple[SceneMetrics, int, List[str]]:
     glass_unopt = sum(1 for d in descriptors if classify_glass(d)[0])
     water_unopt = sum(1 for d in descriptors if classify_water(d)[0])
     foliage_unopt = sum(1 for d in descriptors if classify_foliage(d)[0])
+    ao_heavy = sum(1 for d in descriptors if classify_heavy_ao(d)[0])
     vol_mats = sum(1 for d in descriptors if classify_volume(d))
     homo_vol_mats = sum(
         1 for d in descriptors if classify_volume_detail(d) == (True, "homogeneous_volume")
@@ -258,6 +269,7 @@ def audit_scene() -> Tuple[SceneMetrics, int, List[str]]:
         unoptimized_glass_materials=glass_unopt,
         unoptimized_water_materials=water_unopt,
         unoptimized_foliage_materials=foliage_unopt,
+        heavy_ao_materials=ao_heavy,
         volume_materials=vol_mats,
         homogeneous_volume_materials=homo_vol_mats,
         use_persistent_data=bool(getattr(scene.render, "use_persistent_data", False)),

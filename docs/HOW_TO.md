@@ -65,7 +65,8 @@ turboscene compile conservatory.blend \
 ```
 
 What each flag does:
-- `--profile film`: Configures `96` Cycles samples, adaptive threshold `0.03`, Light Tree, persistent BVH (`use_persistent_data = True`), OIDN denoising, and shader surgery.
+- `--profile film`: Configures `96` Cycles samples, adaptive threshold `0.03`, Light Tree, persistent BVH (`use_persistent_data = True`), OIDN denoising, Light-Path glass/water/foliage surgery, and camera-ray-gated `Ambient Occlusion` culling (`samples <= 2`, preventing secondary bounce ray multiplication).
+- `--profile eevee-rt` *(v0.2.0)*: Compiles the scene for Blender 4.2+/5.x EEVEE Next ray-traced GI (`taa_render_samples=32`, raytracing enabled) for near-instant environment renders without path-tracing cost.
 - `--geo-nodes-collapse`: Collapses large clusters (`>=32` identical static, un-parented, un-animated, shear-free objects) into Geometry Nodes `Instance on Points` point clouds and removes old object clutter via `bpy.data.batch_remove()`.
 - `--clean-mesh`: Runs `bmesh` merge-by-distance and strips loose/degenerate geometry on static meshes.
 - **Safety:** Refuses to overwrite your source `.blend` unless you explicitly pass `--in-place`.
@@ -86,10 +87,10 @@ turboscene render conservatory.blend \
 ```
 
 How this achieves **10×–15×+** speedups without sacrificing look:
-1. Compiles the scene once with Track A.
-2. Renders Cycles **only on odd keyframes** (`1, 3, 5, ..., 119`) at `0.67×` resolution (`45%` pixel count) with Halton `(2, 3)` sub-pixel jitter and muted volumes.
+1. Compiles the scene once with Track A (pass `--geo-nodes-collapse` directly on `render` as well).
+2. Renders Cycles **only on odd keyframes** (`1, 3, 5, ..., 119`) at `0.67×` resolution (`45%` pixel count) with Halton `(2, 3)` sub-pixel jitter, auto-scaled to **`40` samples** for temporal accumulation (or override with `--samples N`), and muted volumes.
 3. Upscales odd frames cleanly using `metalfx` (macOS), external `dlss`/`fsr3`, or `taau`.
-4. Renders volumetric haze at **`0.25×` resolution** (`6.25%` ray budget) and composites via Depth-Guided Joint Bilateral Upsampling.
+4. Renders volumetric haze at **`0.25×` resolution** (`6.25%` ray budget) and composites via GPU-accelerated (`MPS`/`CUDA` PyTorch when available) Depth-Guided Joint Bilateral Upsampling.
 5. Synthesizes even frames (`2, 4, ...`) via Z-buffered bidirectional Cycles `Vector` optical flow warping and muxes everything into an H.264 `.mp4`.
 
 > **Tip:** Already compiled a `.blend` or edited it manually? Pass `--skip-compile` to `turboscene render` so it runs Track B directly on your exact `.blend`.
@@ -184,9 +185,9 @@ See **[`skills/turboscene/SKILL.md`](../skills/turboscene/SKILL.md)** for a read
 | :--- | :--- | :--- |
 | `turboscene doctor` | Verify Blender, deps, `ffmpeg`, upscalers | `--blender PATH`, `--json` |
 | `turboscene audit <blend>` | Read-only 0–100 bottleneck inspection | `--report JSON`, `--blender PATH`, `--json` |
-| `turboscene compile <blend>` | Run Track A scene optimization | `-o OUT`, `--profile {film,preview,gamedev}`, `--geo-nodes-collapse`, `--clean-mesh`, `--force-glass`, `--export-glb PATH`, `--in-place`, `--report JSON`, `--json` |
+| `turboscene compile <blend>` | Run Track A scene optimization | `-o OUT`, `--profile {film,preview,gamedev,eevee-rt}`, `--geo-nodes-collapse`, `--clean-mesh`, `--force-glass`, `--export-glb PATH`, `--in-place`, `--report JSON`, `--json` |
 | `turboscene bench` | Run Glass Palace / custom scene A/B bench | `--scene {glass_palace\|PATH}`, `--frames 1,6,12`, `--verify-ssim`, `--alternate`, `--runs N`, `--out-dir DIR`, `--json` |
-| `turboscene render <blend>` | Full Track A + Track B render pipeline | `--frames 1..12`, `--profile`, `--scale 0.67`, `--upscaler {auto,metalfx,fsr3,dlss,taau}`, `--frame-stride {1,2}`, `--quarter-res-volumes`, `--fps 24`, `--skip-compile`, `--out-dir DIR`, `--out-video MP4`, `--json` |
+| `turboscene render <blend>` | Full Track A + Track B render pipeline | `--frames 1..12`, `--profile`, `--scale 0.67`, `--upscaler {auto,metalfx,fsr3,dlss,taau}`, `--frame-stride {1,2}`, `--quarter-res-volumes`, `--samples N`, `--geo-nodes-collapse`, `--fps 24`, `--skip-compile`, `--out-dir DIR`, `--out-video MP4`, `--json` |
 
 ---
 

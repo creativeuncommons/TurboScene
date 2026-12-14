@@ -34,6 +34,8 @@ class MaterialDescriptor:
     has_translucent_bsdf: bool = False
     has_alpha_cutout: bool = False
     volume_is_homogeneous: bool = False
+    has_heavy_ao: bool = False
+    max_ao_samples: int = 0
     assigned_bbox_dims: Tuple[Vec3, ...] = ()
     normal_z_dominance: float = 0.0
     has_uv_bake: bool = False
@@ -135,6 +137,13 @@ def classify_volume_detail(desc: MaterialDescriptor) -> Tuple[bool, str]:
     return True, "heterogeneous_volume"
 
 
+def classify_heavy_ao(desc: MaterialDescriptor, max_samples: int = 2) -> Tuple[bool, str]:
+    """Detects ShaderNodeAmbientOcclusion ray-multipliers needing camera-ray gating."""
+    if desc.has_heavy_ao or ("AMBIENT_OCCLUSION" in desc.node_types and desc.max_ao_samples > max_samples):
+        return True, f"ao_samples_{max(desc.max_ao_samples, 1)}_ungated"
+    return False, "ao_clean"
+
+
 def plan_shader_surgery(
     descriptors: Sequence[MaterialDescriptor],
     profile_name: str,
@@ -165,6 +174,7 @@ def plan_shader_surgery(
                     )
                 continue
 
+        did_surface_or_vol = False
         if cfg.optimize_water:
             is_water, w_reason = classify_water(desc)
             if is_water:
@@ -175,9 +185,9 @@ def plan_shader_surgery(
                         reason=w_reason,
                     )
                 )
-                continue
+                did_surface_or_vol = True
 
-        if cfg.optimize_arch_glass:
+        if not did_surface_or_vol and cfg.optimize_arch_glass:
             is_glass, g_reason = classify_glass(desc, force_glass=cfg.force_glass)
             if is_glass:
                 actions.append(
@@ -187,9 +197,9 @@ def plan_shader_surgery(
                         reason=g_reason,
                     )
                 )
-                continue
+                did_surface_or_vol = True
 
-        if cfg.optimize_foliage:
+        if not did_surface_or_vol and cfg.optimize_foliage:
             is_foliage, f_reason = classify_foliage(desc)
             if is_foliage:
                 actions.append(
@@ -199,9 +209,9 @@ def plan_shader_surgery(
                         reason=f_reason,
                     )
                 )
-                continue
+                did_surface_or_vol = True
 
-        if cfg.tune_volumetrics:
+        if not did_surface_or_vol and cfg.tune_volumetrics:
             is_vol, v_reason = classify_volume_detail(desc)
             if is_vol:
                 actions.append(
@@ -211,7 +221,23 @@ def plan_shader_surgery(
                         reason=v_reason,
                     )
                 )
-                continue
+                did_surface_or_vol = True
+
+        did_ao = False
+        if cfg.optimize_ambient_occlusion:
+            is_ao, ao_reason = classify_heavy_ao(desc, max_samples=cfg.ao_max_samples)
+            if is_ao:
+                actions.append(
+                    ShaderAction(
+                        material_name=desc.name,
+                        action_type="ao_cull",
+                        reason=ao_reason,
+                    )
+                )
+                did_ao = True
+
+        if did_surface_or_vol or did_ao:
+            continue
 
         if cfg.validate_uv_bake and not desc.has_uv_bake:
             actions.append(

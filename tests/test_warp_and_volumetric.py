@@ -79,6 +79,18 @@ class TestWarpAndVolumetric(unittest.TestCase):
         self.assertAlmostEqual(float(comp[0, 0, 3]), 1.0)
         self.assertGreater(float(comp[0, -1, 0]), float(comp[0, 0, 0]))
 
+    def test_joint_bilateral_upsample_gpu_matches_cpu(self):
+        h_lo, w_lo = 64, 64
+        h_hi, w_hi = 256, 256
+        rng = np.random.default_rng(7)
+        vol_lo = rng.uniform(0.0, 1.0, size=(h_lo, w_lo, 4)).astype(np.float32)
+        d_lo = np.broadcast_to(np.where(np.arange(w_lo)[None, :] < 32, 3.0, 28.0), (h_lo, w_lo)).astype(np.float32)
+        d_hi = np.broadcast_to(np.where(np.arange(w_hi)[None, :] < 128, 3.0, 28.0), (h_hi, w_hi)).astype(np.float32)
+
+        up_cpu = joint_bilateral_upsample_volume(vol_lo, d_lo, d_hi, use_gpu=False)
+        up_gpu = joint_bilateral_upsample_volume(vol_lo, d_lo, d_hi, use_gpu=True)
+        self.assertTrue(np.allclose(up_gpu, up_cpu, atol=1e-4, rtol=1e-4))
+
     def test_render_cli_parser(self):
         parser = build_parser()
         ns = parser.parse_args(

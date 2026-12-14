@@ -17,12 +17,84 @@ if _PKG_ROOT not in sys.path:
     sys.path.insert(0, _PKG_ROOT)
 
 
+def _joint_bilateral_upsample_torch(
+    vol_lo: np.ndarray,
+    d_lo: np.ndarray,
+    d_hi: np.ndarray,
+    sigma_spatial: float,
+    sigma_depth_rel: float,
+) -> Optional[np.ndarray]:
+    """GPU MPS/CUDA depth-guided joint bilateral upsampler returning float32 numpy or None."""
+    try:
+        import torch
+
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            dev = torch.device("mps")
+        elif torch.cuda.is_available():
+            dev = torch.device("cuda")
+        else:
+            return None
+
+        h_lo, w_lo = d_lo.shape
+        h_hi, w_hi = d_hi.shape
+        channels = vol_lo.shape[2]
+
+        t_vol = torch.from_numpy(np.ascontiguousarray(vol_lo)).to(device=dev, dtype=torch.float32)
+        t_d_lo = torch.from_numpy(np.ascontiguousarray(d_lo)).to(device=dev, dtype=torch.float32)
+        t_d_hi = torch.from_numpy(np.ascontiguousarray(d_hi)).to(device=dev, dtype=torch.float32)
+
+        is_sky_hi = (~torch.isfinite(t_d_hi)) | (t_d_hi <= 0.0) | (t_d_hi >= 1.0e9)
+        is_sky_lo = (~torch.isfinite(t_d_lo)) | (t_d_lo <= 0.0) | (t_d_lo >= 1.0e9)
+        d_hi_eff = torch.where(is_sky_hi, torch.tensor(1.0e6, device=dev), torch.clamp(t_d_hi, min=1.0e-3))
+        d_lo_eff = torch.where(is_sky_lo, torch.tensor(1.0e6, device=dev), torch.clamp(t_d_lo, min=1.0e-3))
+
+        y_cont = (torch.arange(h_hi, device=dev, dtype=torch.float32) + 0.5) * (h_lo / float(h_hi)) - 0.5
+        x_cont = (torch.arange(w_hi, device=dev, dtype=torch.float32) + 0.5) * (w_lo / float(w_hi)) - 0.5
+        yc_grid, xc_grid = torch.meshgrid(y_cont, x_cont, indexing="ij")
+        yc_center = torch.round(yc_grid).to(torch.int64)
+        xc_center = torch.round(xc_grid).to(torch.int64)
+
+        accum = torch.zeros((h_hi, w_hi, channels), device=dev, dtype=torch.float32)
+        weight_sum = torch.zeros((h_hi, w_hi), device=dev, dtype=torch.float32)
+
+        inv_2s2 = 1.0 / (2.0 * max(float(sigma_spatial), 1e-3) ** 2)
+        inv_2d2 = 1.0 / (2.0 * max(float(sigma_depth_rel), 1e-4) ** 2)
+
+        for dy in (-1, 0, 1):
+            ny = torch.clamp(yc_center + dy, 0, h_lo - 1)
+            dist_y2 = (ny.to(torch.float32) - yc_grid) ** 2
+            for dx in (-1, 0, 1):
+                nx = torch.clamp(xc_center + dx, 0, w_lo - 1)
+                dist_x2 = (nx.to(torch.float32) - xc_grid) ** 2
+                w_spatial = torch.exp(-(dist_x2 + dist_y2) * inv_2s2)
+
+                d_sample = d_lo_eff[ny, nx]
+                sky_sample = is_sky_lo[ny, nx]
+                rel_diff = torch.abs(d_hi_eff - d_sample) / torch.clamp(torch.minimum(d_hi_eff, d_sample), min=1.0e-2)
+                w_depth = torch.exp(-(rel_diff ** 2) * inv_2d2)
+                w_depth = torch.where(is_sky_hi != sky_sample, torch.tensor(1.0e-9, device=dev), w_depth)
+
+                w = w_spatial * w_depth
+                accum = accum + t_vol[ny, nx] * w.unsqueeze(-1)
+                weight_sum = weight_sum + w
+
+        fb_y = torch.clamp(yc_center, 0, h_lo - 1)
+        fb_x = torch.clamp(xc_center, 0, w_lo - 1)
+        fallback = t_vol[fb_y, fb_x]
+        safe_w = torch.clamp(weight_sum, min=1.0e-8)
+        result = torch.where((weight_sum > 1.0e-8).unsqueeze(-1), accum / safe_w.unsqueeze(-1), fallback)
+        return result.detach().cpu().numpy().astype(np.float32, copy=False)
+    except Exception:
+        return None
+
+
 def joint_bilateral_upsample_volume(
     vol_lo_tl: np.ndarray,
     depth_lo_tl: np.ndarray,
     depth_hi_tl: np.ndarray,
     sigma_spatial: float = 1.5,
     sigma_depth_rel: float = 0.08,
+    use_gpu: bool = True,
 ) -> np.ndarray:
     """Upsamples a low-res HDR volume buffer guided by high-res surface depth (top-left)."""
     vol_lo = np.asarray(vol_lo_tl, dtype=np.float32)
@@ -33,6 +105,13 @@ def joint_bilateral_upsample_volume(
     h_hi, w_hi = d_hi.shape
     if vol_lo.shape[:2] != (h_lo, w_lo):
         raise ValueError(f"vol_lo shape {vol_lo.shape[:2]} does not match depth_lo {(h_lo, w_lo)}")
+
+    if use_gpu and (h_hi * w_hi >= 65536):
+        gpu_res = _joint_bilateral_upsample_torch(
+            vol_lo, d_lo, d_hi, sigma_spatial=sigma_spatial, sigma_depth_rel=sigma_depth_rel
+        )
+        if gpu_res is not None:
+            return gpu_res
 
     channels = vol_lo.shape[2]
     is_sky_hi = (~np.isfinite(d_hi)) | (d_hi <= 0.0) | (d_hi >= 1.0e9)

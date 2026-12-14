@@ -221,6 +221,89 @@ class TestBlenderIntegration(unittest.TestCase):
                 check=True,
             )
 
+    def test_ao_bounce_culling_and_eevee_rt_in_blender(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            raw_blend = tmp_p / "ao_scene.blend"
+            film_blend = tmp_p / "ao_film.blend"
+            eevee_blend = tmp_p / "ao_eevee.blend"
+            rep_json = tmp_p / "ao_report.json"
+
+            setup_expr = (
+                "import bpy; "
+                "bpy.ops.wm.read_factory_settings(use_empty=True); "
+                "bpy.ops.mesh.primitive_cube_add(location=(0, 0, 0)); "
+                "obj = bpy.context.active_object; "
+                "mat = bpy.data.materials.new('AO_Wall'); "
+                "mat.use_nodes = True; "
+                "nt = mat.node_tree; bsdf = nt.nodes['Principled BSDF']; "
+                "ao = nt.nodes.new('ShaderNodeAmbientOcclusion'); ao.samples = 8; "
+                "nt.links.new(ao.outputs['Color'], bsdf.inputs['Base Color']); "
+                "obj.data.materials.append(mat); "
+                f"bpy.ops.wm.save_as_mainfile(filepath={str(raw_blend)!r})"
+            )
+            subprocess.run(
+                [_BLENDER_BIN, "-b", "--factory-startup", "--python-exit-code", "1", "--python-expr", setup_expr],
+                check=True,
+            )
+
+            cmd_film = build_blender_subprocess_cmd(
+                _BLENDER_BIN,
+                str(raw_blend),
+                [
+                    "--mode",
+                    "compile",
+                    "--input",
+                    str(raw_blend),
+                    "--output",
+                    str(film_blend),
+                    "--profile",
+                    "film",
+                    "--report",
+                    str(rep_json),
+                ],
+            )
+            subprocess.run(cmd_film, check=True)
+            rep_data = json.loads(rep_json.read_text(encoding="utf-8"))
+            self.assertGreaterEqual(rep_data["before"]["heavy_ao_materials"], 1)
+            self.assertEqual(rep_data["after"]["heavy_ao_materials"], 0)
+
+            verify_ao = (
+                "import bpy; "
+                "mat = bpy.data.materials['AO_Wall']; "
+                "ao = [n for n in mat.node_tree.nodes if n.type == 'AMBIENT_OCCLUSION'][0]; "
+                "assert ao.samples <= 2 and ao.get('bt_ao_optimized'); "
+                "assert any(n.type == 'LIGHT_PATH' for n in mat.node_tree.nodes)"
+            )
+            subprocess.run(
+                [_BLENDER_BIN, "-b", str(film_blend), "--python-exit-code", "1", "--python-expr", verify_ao],
+                check=True,
+            )
+
+            cmd_eevee = build_blender_subprocess_cmd(
+                _BLENDER_BIN,
+                str(raw_blend),
+                [
+                    "--mode",
+                    "compile",
+                    "--input",
+                    str(raw_blend),
+                    "--output",
+                    str(eevee_blend),
+                    "--profile",
+                    "eevee-rt",
+                ],
+            )
+            subprocess.run(cmd_eevee, check=True)
+            verify_eevee = (
+                "import bpy; "
+                "assert 'EEVEE' in bpy.context.scene.render.engine"
+            )
+            subprocess.run(
+                [_BLENDER_BIN, "-b", str(eevee_blend), "--python-exit-code", "1", "--python-expr", verify_eevee],
+                check=True,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
